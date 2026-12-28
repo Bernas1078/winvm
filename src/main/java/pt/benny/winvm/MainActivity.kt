@@ -101,7 +101,7 @@ class MainActivity : Activity() {
         if (id.startsWith("raw:")) return id.removePrefix("raw:")
         if (uri.authority != "com.android.externalstorage.documents") return null
         val volume = id.substringBefore(':')
-        val root = if (volume == "primary") "/storage/emulated/0" else "/storage/$volume"
+        val root = if (volume == "primary") "/storage/emulated/0" else "/mnt/media_rw/$volume"
         return root + "/" + id.substringAfter(':')
     }
 
