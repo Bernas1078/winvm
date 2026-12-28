@@ -21,7 +21,11 @@ class MainActivity : Activity() {
         setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(box) })
 
         val disk = field("disk", "Disco da VM (.qcow2)", "/storage/emulated/0/VM/win10.qcow2")
+        picker("Escolher disco existente", disk, 10, Intent.ACTION_OPEN_DOCUMENT)
+        picker("Criar disco novo", disk, 11, Intent.ACTION_CREATE_DOCUMENT)
         val iso = field("iso", "ISO de instalação (vazio se já instalado)", "")
+        picker("Escolher ISO", iso, 12, Intent.ACTION_OPEN_DOCUMENT)
+        button("Limpar ISO") { iso.setText("") }
         val size = field("size", "Tamanho do disco novo (GB)", "40", true)
         val ram = field("ram", "RAM da VM (MB)", "2048", true)
         val cpu = field("cpu", "CPUs", "4", true)
@@ -47,8 +51,8 @@ class MainActivity : Activity() {
                 add("-M", "q35,memory-backend=ram0", "-object",
                     "memory-backend-file,id=ram0,size=${mb}M,share=on,mem-path=" + opt(ramFile.text.toString().trim()))
             } else add("-M", "q35")
-            add("-m", "${mb}M", "-cpu", "max", "-smp", "$n")
-            add("-accel", "tcg,tb-size=256,thread=" + if (multi.isChecked) "multi" else "single")
+            add("-m", "${mb}M", "-cpu", "max", "-smp", if (multi.isChecked) "$n" else "1")
+            add("-accel", "tcg,tb-size=512,thread=" + if (multi.isChecked) "multi" else "single")
             add("-drive", "format=qcow2,file=" + opt(d))
             val i = iso.text.toString().trim()
             if (i.isNotEmpty()) add("-cdrom", i, "-boot", "order=cd,once=d")
@@ -57,7 +61,7 @@ class MainActivity : Activity() {
             add("-rtc", "base=localtime", "-vnc", "127.0.0.1:0", "-monitor", "stdio")
 
             val dir = sh(d.substringBeforeLast('/', "."))
-            run("mkdir -p $dir && { [ -f ${sh(d)} ] || qemu-img create -f qcow2 ${sh(d)} ${gb}G; } && " +
+            run("mkdir -p $dir && { [ -s ${sh(d)} ] || qemu-img create -f qcow2 ${sh(d)} ${gb}G; } && " +
                 "termux-wake-lock && " + args.joinToString(" ") { sh(it) })
         }
         button("Abrir ecrã (VNC)") {
@@ -68,6 +72,37 @@ class MainActivity : Activity() {
             }
         }
         button("Forçar paragem") { run("pkill -f qemu-system-x86_64; termux-wake-unlock") }
+    }
+
+    private val targets = mutableMapOf<Int, EditText>()
+
+    private fun picker(label: String, target: EditText, code: Int, action: String) {
+        targets[code] = target
+        button(label) {
+            val i = Intent(action).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream")
+            if (action == Intent.ACTION_OPEN_DOCUMENT) i.type = "*/*"
+            else i.putExtra(Intent.EXTRA_TITLE, "win10.qcow2")
+            startActivityForResult(i, code)
+        }
+    }
+
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        super.onActivityResult(code, result, data)
+        val uri = data?.data ?: return
+        if (result != RESULT_OK) return
+        val path = realPath(uri)
+        if (path == null) toast("Escolhe pela memória do telemóvel ou SD, não por Recentes/Transferências")
+        else targets[code]?.setText(path)
+    }
+
+    // O Termux precisa de um caminho real, não de um URI content://
+    private fun realPath(uri: Uri): String? {
+        val id = try { android.provider.DocumentsContract.getDocumentId(uri) } catch (e: Exception) { return null }
+        if (id.startsWith("raw:")) return id.removePrefix("raw:")
+        if (uri.authority != "com.android.externalstorage.documents") return null
+        val volume = id.substringBefore(':')
+        val root = if (volume == "primary") "/storage/emulated/0" else "/storage/$volume"
+        return root + "/" + id.substringAfter(':')
     }
 
     private fun sh(s: String) = "'" + s.replace("'", "'\\''") + "'"
