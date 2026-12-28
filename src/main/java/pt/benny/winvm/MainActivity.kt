@@ -28,7 +28,7 @@ class MainActivity : Activity() {
         button("Limpar ISO") { iso.setText("") }
         val size = field("size", "Tamanho do disco novo (GB)", "40", true)
         val ram = field("ram", "RAM da VM (MB)", "2048", true)
-        val cpu = field("cpu", "CPUs", "4", true)
+        val cpu = field("cpu", "CPUs (sem limite)", "4", true)
         val virt = check("virt", "RAM virtual (ficheiro)")
         val ramFile = field("ramfile", "Ficheiro da RAM", "/data/data/com.termux/files/home/ram.bin")
         val multi = check("multi", "TCG multi-thread (mais rápido, pode crashar)")
@@ -41,7 +41,7 @@ class MainActivity : Activity() {
             val n = cpu.text.toString().toIntOrNull()
             val gb = size.text.toString().toIntOrNull()
             val d = disk.text.toString().trim()
-            if (mb == null || n == null || gb == null || d.isEmpty()) {
+            if (mb == null || n == null || n < 1 || gb == null || d.isEmpty()) {
                 toast("Verifica os campos")
                 return@button
             }
@@ -101,7 +101,7 @@ class MainActivity : Activity() {
         if (id.startsWith("raw:")) return id.removePrefix("raw:")
         if (uri.authority != "com.android.externalstorage.documents") return null
         val volume = id.substringBefore(':')
-        val root = if (volume == "primary") "/storage/emulated/0" else "/mnt/media_rw/$volume"
+        val root = if (volume == "primary") "/storage/emulated/0" else "/storage/$volume"
         return root + "/" + id.substringAfter(':')
     }
 
