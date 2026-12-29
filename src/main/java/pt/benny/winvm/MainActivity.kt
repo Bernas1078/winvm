@@ -33,6 +33,8 @@ class MainActivity : Activity() {
         val ramFile = field("ramfile", "Ficheiro da RAM", "/data/data/com.termux/files/home/ram.bin")
         val multi = check("multi", "TCG multi-thread (mais rápido, pode crashar)")
 
+        val skip = check("skip", "Saltar configuração inicial do Windows (cria a conta Benny)", true)
+
         button("Instalar QEMU no Termux") {
             run("pkg update -y && pkg install -y qemu-system-x86-64-headless qemu-utils")
         }
@@ -58,10 +60,17 @@ class MainActivity : Activity() {
             if (i.isNotEmpty()) add("-cdrom", i, "-boot", "order=cd,once=d")
             add("-nic", "user,model=e1000")
             add("-device", "qemu-xhci", "-device", "usb-tablet")
+            add("-k", "pt")
+            if (skip.isChecked) {
+                add("-drive", "if=none,id=ua,format=raw,readonly=on,file=fat:/data/data/com.termux/files/home/unattend")
+                add("-device", "usb-storage,drive=ua,removable=on")
+            }
             add("-rtc", "base=localtime", "-vnc", "127.0.0.1:0", "-monitor", "stdio")
 
             val dir = sh(d.substringBeforeLast('/', "."))
-            run("mkdir -p $dir && { [ -s ${sh(d)} ] || qemu-img create -f qcow2 ${sh(d)} ${gb}G; } && " +
+            val prep = if (skip.isChecked)
+                "mkdir -p ~/unattend && cat > ~/unattend/autounattend.xml <<'FIM'\n$unattend\nFIM\n" else ""
+            run(prep + "mkdir -p $dir && { [ -s ${sh(d)} ] || qemu-img create -f qcow2 ${sh(d)} ${gb}G; } && " +
                 "termux-wake-lock && " + args.joinToString(" ") { sh(it) })
         }
         button("Abrir ecrã (VNC)") {
@@ -73,6 +82,34 @@ class MainActivity : Activity() {
         }
         button("Forçar paragem") { run("pkill -f qemu-system-x86_64; termux-wake-unlock") }
     }
+
+    private val unattend = """<?xml version="1.0" encoding="utf-8"?>
+<unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+  <settings pass="oobeSystem">
+    <component name="Microsoft-Windows-International-Core" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <InputLocale>0816:00000816</InputLocale>
+      <SystemLocale>pt-PT</SystemLocale>
+      <UserLocale>pt-PT</UserLocale>
+    </component>
+    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <OOBE>
+        <HideEULAPage>true</HideEULAPage>
+        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+        <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
+        <ProtectYourPC>3</ProtectYourPC>
+      </OOBE>
+      <UserAccounts>
+        <LocalAccounts>
+          <LocalAccount wcm:action="add">
+            <Name>Benny</Name>
+            <Group>Administrators</Group>
+            <Password><Value></Value><PlainText>true</PlainText></Password>
+          </LocalAccount>
+        </LocalAccounts>
+      </UserAccounts>
+    </component>
+  </settings>
+</unattend>"""
 
     private val targets = mutableMapOf<Int, EditText>()
 
@@ -120,8 +157,8 @@ class MainActivity : Activity() {
         return e
     }
 
-    private fun check(key: String, label: String): CheckBox {
-        val c = CheckBox(this).apply { text = label; tag = key; isChecked = prefs.getBoolean(key, false) }
+    private fun check(key: String, label: String, def: Boolean = false): CheckBox {
+        val c = CheckBox(this).apply { text = label; tag = key; isChecked = prefs.getBoolean(key, def) }
         box.addView(c)
         return c
     }
