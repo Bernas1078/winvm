@@ -23,6 +23,7 @@ class VncActivity : Activity() {
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         screen = Screen(this)
         status = TextView(this)
         val keys = LinearLayout(this)
@@ -181,7 +182,10 @@ class VncActivity : Activity() {
                     screen.postInvalidate()
                     // o pedido vai pela mesma fila do teclado, para não misturar bytes
                     val full = if (resized) 0 else 1
-                    sender.execute { try { request(full) } catch (e: IOException) { } }
+                    // no máximo ~15 imagens por segundo, para deixar CPU ao QEMU
+                    screen.postDelayed({
+                        if (!sender.isShutdown) sender.execute { try { request(full) } catch (e: IOException) { } }
+                    }, 66)
                 }
                 2 -> {}
                 3 -> { skip(3); skip(i.readInt()) }
@@ -222,7 +226,8 @@ class VncActivity : Activity() {
             m.setRectToRect(RectF(0f, 0f, b.width.toFloat(), b.height.toFloat()), RectF(0f, 0f, width.toFloat(), height.toFloat()), Matrix.ScaleToFit.CENTER)
             invalidate()
         }
-        override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) = fit()
+        // o teclado só muda a altura: mantém o zoom
+        override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { if (w != ow) fit() }
         override fun onDraw(c: Canvas) { bmp?.let { c.drawBitmap(it, m, null) } }
 
         private fun at(x: Float, y: Float, mask: Int) {

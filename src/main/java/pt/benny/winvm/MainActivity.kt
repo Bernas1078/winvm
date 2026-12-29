@@ -25,9 +25,11 @@ class MainActivity : Activity() {
     private val targets = mutableMapOf<Int, EditText>()
     private var otg: CheckBox? = null
     @Volatile private var polling = false
+    @Volatile private var pollRound = 0
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
         setContentView(ScrollView(this).apply { fitsSystemWindows = true; setBackgroundColor(Color.rgb(20, 18, 24)); addView(box) })
         vms = JSONArray(prefs.getString("vms", "[]"))
@@ -216,8 +218,9 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         polling = true
+        val round = ++pollRound
         Thread {
-            while (polling) {
+            while (polling && round == pollRound) {
                 for (id in 0..99) {
                     if (labels[id] == null) continue
                     val on = talk(id, "query-status")
