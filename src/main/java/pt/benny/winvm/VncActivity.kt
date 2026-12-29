@@ -70,6 +70,45 @@ class VncActivity : Activity() {
     }
     fun pointer(x: Int, y: Int, mask: Int) = send { writeByte(5); writeByte(mask); writeShort(x); writeShort(y) }
 
+    // Teclado físico (OTG/Bluetooth): envia premir e largar em separado, para os atalhos funcionarem
+    private val held = mutableMapOf<Int, Int>()
+    private val special = mapOf(
+        KeyEvent.KEYCODE_ENTER to 0xff0d, KeyEvent.KEYCODE_NUMPAD_ENTER to 0xff0d, KeyEvent.KEYCODE_DEL to 0xff08,
+        KeyEvent.KEYCODE_FORWARD_DEL to 0xffff, KeyEvent.KEYCODE_TAB to 0xff09, KeyEvent.KEYCODE_ESCAPE to 0xff1b,
+        KeyEvent.KEYCODE_DPAD_LEFT to 0xff51, KeyEvent.KEYCODE_DPAD_UP to 0xff52, KeyEvent.KEYCODE_DPAD_RIGHT to 0xff53,
+        KeyEvent.KEYCODE_DPAD_DOWN to 0xff54, KeyEvent.KEYCODE_MOVE_HOME to 0xff50, KeyEvent.KEYCODE_MOVE_END to 0xff57,
+        KeyEvent.KEYCODE_PAGE_UP to 0xff55, KeyEvent.KEYCODE_PAGE_DOWN to 0xff56, KeyEvent.KEYCODE_INSERT to 0xff63,
+        KeyEvent.KEYCODE_SHIFT_LEFT to 0xffe1, KeyEvent.KEYCODE_SHIFT_RIGHT to 0xffe2, KeyEvent.KEYCODE_CTRL_LEFT to 0xffe3,
+        KeyEvent.KEYCODE_CTRL_RIGHT to 0xffe4, KeyEvent.KEYCODE_ALT_LEFT to 0xffe9, KeyEvent.KEYCODE_ALT_RIGHT to 0xfe03,
+        KeyEvent.KEYCODE_META_LEFT to 0xffeb, KeyEvent.KEYCODE_META_RIGHT to 0xffec, KeyEvent.KEYCODE_CAPS_LOCK to 0xffe5)
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        // em alguns telemóveis o botão direito do rato chega como "Voltar"
+        if (e.keyCode == KeyEvent.KEYCODE_BACK && e.isFromSource(InputDevice.SOURCE_MOUSE)) return true
+        if (e.device?.isVirtual != false) return super.dispatchKeyEvent(e)
+        if (e.action == KeyEvent.ACTION_UP) {
+            val sym = held.remove(e.keyCode) ?: return super.dispatchKeyEvent(e)
+            keyEvent(sym, false)
+            return true
+        }
+        var sym = special[e.keyCode]
+        if (sym == null && e.keyCode in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12) sym = 0xffbe + e.keyCode - KeyEvent.KEYCODE_F1
+        if (sym == null) {
+            val ignore = KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_LEFT_ON or KeyEvent.META_META_MASK
+            val u = e.getUnicodeChar(e.metaState and ignore.inv()) and KeyCharacterMap.COMBINING_ACCENT_MASK
+            if (u == 0) return super.dispatchKeyEvent(e)
+            sym = if (u < 256) u else 0x01000000 + u
+        }
+        held[e.keyCode] = sym
+        keyEvent(sym, true)
+        return true
+    }
+
+    override fun onWindowFocusChanged(focus: Boolean) {
+        super.onWindowFocusChanged(focus)
+        if (!focus) { held.values.forEach { keyEvent(it, false) }; held.clear() }
+    }
+
     private fun say(s: String) = runOnUiThread { status.text = s }
 
     private fun connect() {
@@ -195,7 +234,25 @@ class VncActivity : Activity() {
             pointer(p[0].toInt().coerceIn(0, b.width - 1), p[1].toInt().coerceIn(0, b.height - 1), mask)
         }
 
+        // Rato físico: posição, três botões e roda
+        private fun mouse(e: MotionEvent): Boolean {
+            var mask = 0
+            if (e.buttonState and MotionEvent.BUTTON_PRIMARY != 0) mask = mask or 1
+            if (e.buttonState and MotionEvent.BUTTON_TERTIARY != 0) mask = mask or 2
+            if (e.buttonState and MotionEvent.BUTTON_SECONDARY != 0) mask = mask or 4
+            if (mask == 0 && (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_MOVE)) mask = 1
+            if (e.actionMasked == MotionEvent.ACTION_SCROLL) {
+                val v = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                if (v != 0f) { at(e.x, e.y, if (v > 0) 8 else 16); at(e.x, e.y, 0) }
+            } else at(e.x, e.y, mask)
+            return true
+        }
+
+        override fun onGenericMotionEvent(e: MotionEvent) =
+            if (e.isFromSource(InputDevice.SOURCE_MOUSE)) mouse(e) else super.onGenericMotionEvent(e)
+
         override fun onTouchEvent(e: MotionEvent): Boolean {
+            if (e.isFromSource(InputDevice.SOURCE_MOUSE)) { requestFocus(); return mouse(e) }
             zoom.onTouchEvent(e)
             if (e.pointerCount > 1) {
                 removeCallbacks(longPress)
