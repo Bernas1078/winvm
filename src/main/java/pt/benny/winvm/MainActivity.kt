@@ -11,6 +11,7 @@ class MainActivity : Activity() {
     private val perm = "com.termux.permission.RUN_COMMAND"
     private val prefs by lazy { getSharedPreferences("vm", MODE_PRIVATE) }
     private lateinit var box: LinearLayout
+    private lateinit var otg: CheckBox
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -20,6 +21,7 @@ class MainActivity : Activity() {
         }
         setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(box) })
 
+        otg = check("otg", "A unidade externa é OTG (usar /mnt/media_rw)")
         val disk = field("disk", "Disco da VM (.qcow2)", "/storage/emulated/0/VM/win10.qcow2")
         picker("Escolher disco existente", disk, 10, Intent.ACTION_OPEN_DOCUMENT)
         picker("Criar disco novo", disk, 11, Intent.ACTION_CREATE_DOCUMENT)
@@ -138,7 +140,7 @@ class MainActivity : Activity() {
         if (id.startsWith("raw:")) return id.removePrefix("raw:")
         if (uri.authority != "com.android.externalstorage.documents") return null
         val volume = id.substringBefore(':')
-        val root = if (volume == "primary") "/storage/emulated/0" else "/storage/$volume"
+        val root = if (volume == "primary") "/storage/emulated/0" else if (otg.isChecked) "/mnt/media_rw/$volume" else "/storage/$volume"
         return root + "/" + id.substringAfter(':')
     }
 
