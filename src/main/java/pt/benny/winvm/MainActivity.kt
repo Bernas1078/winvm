@@ -23,7 +23,6 @@ class MainActivity : Activity() {
     private val launched = mutableMapOf<Int, Long>()
     private val labels = mutableMapOf<Int, TextView>()
     private val targets = mutableMapOf<Int, EditText>()
-    private var otg: CheckBox? = null
     @Volatile private var polling = false
     @Volatile private var pollRound = 0
 
@@ -42,6 +41,7 @@ class MainActivity : Activity() {
             save()
         }
         render()
+        if (saved == null) Updater.check(this, true)
     }
 
     private fun newVm(id: Int) = JSONObject().put("id", id).put("name", "Windows ${id + 1}")
@@ -105,7 +105,6 @@ class MainActivity : Activity() {
             save()
         }
         field("name", "Nome")
-        otg = check("otg", "A unidade externa é OTG (usar /mnt/media_rw)")
         val disk = field("disk", "Disco principal (.qcow2, .raw ou .img)")
         picker("Escolher disco", disk, 10, Intent.ACTION_OPEN_DOCUMENT)
         picker("Criar disco novo", disk, 11, Intent.ACTION_CREATE_DOCUMENT)
@@ -176,7 +175,8 @@ class MainActivity : Activity() {
         val fs = StatFs(Environment.getExternalStorageDirectory().path)
         text("RAM livre: ${m.availMem shr 20} de ${m.totalMem shr 20} MB\nEspaço livre interno: ${fs.availableBytes shr 30} GB\nNúcleos: ${Runtime.getRuntime().availableProcessors()}", box)
         button("Instalar QEMU no Termux") { run("pkg update -y && pkg install -y qemu-system-x86-64-headless qemu-utils") }
-        button("Atualizar") { render() }
+        button("Atualizar valores") { render() }
+        button("Procurar versão nova") { Updater.check(this, false) }
     }
 
     private fun start(v: JSONObject) {
@@ -345,9 +345,13 @@ class MainActivity : Activity() {
         if (id.startsWith("raw:")) return id.removePrefix("raw:")
         if (uri.authority != "com.android.externalstorage.documents") return null
         val volume = id.substringBefore(':')
-        val root = if (volume == "primary") "/storage/emulated/0" else if (otg?.isChecked == true) "/mnt/media_rw/$volume" else "/storage/$volume"
+        val root = if (volume == "primary") "/storage/emulated/0" else if (isUsb(volume)) "/mnt/media_rw/$volume" else "/storage/$volume"
         return root + "/" + id.substringAfter(':')
     }
+
+    // o Android descreve cada volume ("Unidade USB", "Cartão SD", ...)
+    private fun isUsb(uuid: String) = (getSystemService(STORAGE_SERVICE) as android.os.storage.StorageManager)
+        .storageVolumes.firstOrNull { it.uuid == uuid }?.getDescription(this)?.contains("usb", true) == true
 
     private fun sh(s: String) = "'" + s.replace("'", "'\\''") + "'"
     private fun opt(s: String) = s.replace(",", ",,")

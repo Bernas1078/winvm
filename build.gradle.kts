@@ -9,7 +9,7 @@ android {
         applicationId = "pt.benny.winvm"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
+        versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 0)
         versionName = "0.2"
     }
     signingConfigs { getByName("debug") { storeFile = file("debug.keystore") } }
