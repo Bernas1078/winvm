@@ -19,3 +19,7 @@ Formatar em exFAT. O acesso a OTG depende do telemóvel.
 ## Desligar
 Desligar dentro do Windows, ou escrever `system_powerdown` na sessão do Termux.
 "Forçar paragem" pode corromper o disco.
+
+## v0.2
+Várias máquinas, VNC integrado (porta 5900+n, sem palavra-passe), controlo por QMP (porta 4440+n), ambos só em 127.0.0.1.
+Não incluído: pasta partilhada, áudio, lista/eliminação de ficheiros de disco, gráficos de CPU, biblioteca Material 3.

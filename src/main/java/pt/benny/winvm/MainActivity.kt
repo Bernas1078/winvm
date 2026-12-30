@@ -114,6 +114,12 @@ class MainActivity : Activity() {
         picker("Escolher 2.º disco", disk2, 13, Intent.ACTION_OPEN_DOCUMENT)
         val iso = field("iso", "ISO (vazio se já instalado)")
         picker("Escolher ISO", iso, 12, Intent.ACTION_OPEN_DOCUMENT)
+        check("vdisk", "Disco VirtIO (instala primeiro o driver!)")
+        check("vnet", "Rede VirtIO (precisa do driver NetKVM)")
+        check("fast", "Cache de disco agressiva (rápida; risco de corromper se o QEMU fechar)")
+        val drivers = field("drivers", "ISO dos drivers virtio-win (vazio = nenhum)")
+        picker("Escolher ISO de drivers", drivers, 14, Intent.ACTION_OPEN_DOCUMENT)
+        button("Usar drivers incluídos na app") { bundledDrivers()?.let { drivers.setText(it) } }
         field("ram", "RAM (MB)", true)
         field("cpu", "CPUs (só com multi-thread)", true)
         check("multi", "TCG multi-thread (pode crashar)")
@@ -137,6 +143,30 @@ class MainActivity : Activity() {
             else confirm("Eliminar esta máquina? Os discos ficam guardados.") {
                 vms.remove(all().indexOf(v)); save(); editing = null; render()
             }
+        }
+    }
+
+    // copia assets/virtio.iso para Transferências, onde o Termux o consegue ler
+    private fun bundledDrivers(): String? {
+        if (Build.VERSION.SDK_INT < 29) { toast("Precisa de Android 10 ou superior"); return null }
+        val dir = "/storage/emulated/0/Download/WinVM"
+        if (java.io.File("$dir/virtio.iso").exists()) return "$dir/virtio.iso"
+        return try {
+            assets.open("virtio.iso").use { input ->
+                val values = ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "virtio.iso")
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download/WinVM")
+                }
+                val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
+                contentResolver.openOutputStream(uri)!!.use { input.copyTo(it) }
+                val name = contentResolver.query(uri, arrayOf(android.provider.MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)!!
+                    .use { it.moveToFirst(); it.getString(0) }
+                "$dir/$name"
+            }
+        } catch (e: Exception) {
+            toast("Sem drivers nesta compilação: ${e.message}")
+            null
         }
     }
 
@@ -177,14 +207,28 @@ class MainActivity : Activity() {
         add("-accel", "tcg,tb-size=512,thread=" + if (multi) "multi" else "single")
         var prep = ""
         for (p in listOf(d, v.optString("disk2")).filter { it.isNotEmpty() }) {
-            add("-drive", "format=${format(p)},file=" + opt(p))
+            val cache = if (v.optBoolean("fast")) ",cache=unsafe" else ""
+            if (p == d && v.optBoolean("vdisk")) {
+                add("-object", "iothread,id=io1", "-drive", "if=none,id=d0,format=${format(p)}$cache,file=" + opt(p))
+                add("-device", "virtio-blk-pci,drive=d0,iothread=io1" + if (v.optString("iso").isEmpty()) ",bootindex=0" else "")
+            } else add("-drive", "format=${format(p)}$cache,file=" + opt(p))
             val src = if (p == d) v.optString("src") else ""
             val make = if (src.isEmpty()) "qemu-img create -f ${format(p)} ${sh(p)} ${gb}G" else "cp ${sh(src)} ${sh(p)}"
             prep += "mkdir -p ${sh(p.substringBeforeLast('/', "."))} && { [ -s ${sh(p)} ] || $make; } && "
         }
         val iso = v.optString("iso")
         if (iso.isNotEmpty()) add("-cdrom", iso, "-boot", "order=cd,once=d")
-        add("-nic", "user,model=e1000", "-device", "qemu-xhci", "-device", "usb-tablet", "-k", "pt")
+        val drivers = v.optString("drivers")
+        if (drivers.isNotEmpty()) {
+            add("-drive", "media=cdrom,index=3,readonly=on,file=" + opt(drivers))
+            if (!v.optBoolean("vdisk")) {
+                // disco vazio só para o Windows reconhecer o controlador e instalar o driver
+                val dummy = "/data/data/com.termux/files/home/virtio-dummy$id.qcow2"
+                prep += "{ [ -s $dummy ] || qemu-img create -f qcow2 $dummy 1G; } && "
+                add("-drive", "if=none,id=dummy,format=qcow2,file=$dummy", "-device", "virtio-blk-pci,drive=dummy")
+            }
+        }
+        add("-nic", "user,model=" + if (v.optBoolean("vnet")) "virtio-net-pci" else "e1000", "-device", "qemu-xhci", "-device", "usb-tablet", "-k", "pt")
         if (v.optBoolean("skip")) {
             add("-drive", "if=none,id=ua,format=raw,readonly=on,file=fat:/data/data/com.termux/files/home/unattend")
             add("-device", "usb-storage,drive=ua,removable=on")
