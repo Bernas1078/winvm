@@ -74,6 +74,7 @@ class MainActivity : Activity() {
             button("Iniciar", a) { start(v) }
             button("Ecrã", a) { startActivity(Intent(this, VncActivity::class.java).putExtra("port", 5900 + id)) }
             button("Editar", a) { editing = v; render() }
+            if (v.optBoolean("usb")) button("USB OTG Manager", card) { startActivity(Intent(this, UsbActivity::class.java).putExtra("vm", id)) }
             val b = row(card)
             button("Desligar", b) { qmp(id, "system_powerdown") }
             button("Reiniciar", b) { confirm("Reiniciar à força?") { qmp(id, "system_reset") } }
@@ -124,6 +125,7 @@ class MainActivity : Activity() {
         check("multi", "TCG multi-thread (pode crashar)")
         check("virt", "RAM virtual (ficheiro)")
         field("ramfile", "Ficheiro da RAM")
+        check("usb", "USB OTG (precisa do QEMU com USB, ver Sistema)")
         check("skip", "Saltar configuração inicial do Windows")
         field("extra", "Argumentos QEMU extra (avançado, separados por espaços)")
         button("Guardar") { store(); editing = null; render() }
@@ -175,6 +177,7 @@ class MainActivity : Activity() {
         val fs = StatFs(Environment.getExternalStorageDirectory().path)
         text("RAM livre: ${m.availMem shr 20} de ${m.totalMem shr 20} MB\nEspaço livre interno: ${fs.availableBytes shr 30} GB\nNúcleos: ${Runtime.getRuntime().availableProcessors()}", box)
         button("Instalar QEMU no Termux") { run("pkg update -y && pkg install -y qemu-system-x86-64-headless qemu-utils") }
+        button("Instalar QEMU com USB") { run("pkg install -y x11-repo && pkg update -y && pkg install -y qemu-system-x86-64 qemu-utils && qemu-system-x86_64 -device help | grep usb-redir") }
         button("Atualizar valores") { render() }
         button("Procurar versão nova") { Updater.check(this, false) }
     }
@@ -234,6 +237,7 @@ class MainActivity : Activity() {
             add("-device", "usb-storage,drive=ua,removable=on")
             prep = "mkdir -p ~/unattend && cat > ~/unattend/autounattend.xml <<'FIM'\n$unattend\nFIM\n" + prep
         }
+        if (v.optBoolean("usb")) for (k in 0..2) add("-chardev", "socket,id=usbr$k,host=127.0.0.1,port=${4540 + id * 4 + k},server=on,wait=off", "-device", "usb-redir,chardev=usbr$k")
         add("-rtc", "base=localtime", "-vnc", "127.0.0.1:$id", "-qmp", "tcp:127.0.0.1:${4440 + id},server=on,wait=off")
         args.addAll(v.optString("extra").split(" ").filter { it.isNotEmpty() })
         if (run(prep + "termux-wake-lock && " + args.joinToString(" ") { sh(it) } + "; echo \"QEMU terminou: $?\"; pgrep -f '^qemu-system' >/dev/null || termux-wake-unlock")) {

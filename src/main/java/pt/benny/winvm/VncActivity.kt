@@ -33,7 +33,6 @@ class VncActivity : Activity() {
             (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(screen, 0)
         }
         key("Ajustar") { screen.fit() }
-        key("Ecrã inteiro") { fullscreen() }
         key("Ligar") { connect() }
         key("Desligar") { socket?.close() }
         key("Esc") { combo(0xff1b) }
@@ -53,7 +52,10 @@ class VncActivity : Activity() {
 
     @Suppress("DEPRECATION")
     private fun fullscreen() {
-        if (Build.VERSION.SDK_INT >= 30) window.insetsController?.hide(WindowInsets.Type.systemBars())
+        if (Build.VERSION.SDK_INT >= 30) window.insetsController?.let {
+            it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            it.hide(WindowInsets.Type.systemBars())
+        }
         else window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
     }
 
@@ -107,10 +109,11 @@ class VncActivity : Activity() {
 
     override fun onWindowFocusChanged(focus: Boolean) {
         super.onWindowFocusChanged(focus)
+        if (focus) fullscreen() // sempre, também depois do teclado ou de mudar de app
         if (!focus) { held.values.forEach { keyEvent(it, false) }; held.clear() }
     }
 
-    private fun say(s: String) = runOnUiThread { status.text = s }
+    private fun say(s: String) = runOnUiThread { status.text = s; status.visibility = if (s == "Ligado") View.GONE else View.VISIBLE }
 
     private fun connect() {
         socket?.close()
