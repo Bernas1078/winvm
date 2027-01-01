@@ -23,3 +23,7 @@ Desligar dentro do Windows, ou escrever `system_powerdown` na sessão do Termux.
 ## v0.2
 Várias máquinas, VNC integrado (porta 5900+n, sem palavra-passe), controlo por QMP (porta 4440+n), ambos só em 127.0.0.1.
 Não incluído: pasta partilhada, áudio, lista/eliminação de ficheiros de disco, gráficos de CPU, biblioteca Material 3.
+
+## USB OTG (experimental)
+Sistema > Instalar QEMU com USB; ativar "USB OTG" na máquina; arrancar; USB OTG Manager.
+Control, bulk e interrupt via usbredir (portas 4540+ em 127.0.0.1). Sem isócronas (webcams, áudio) e sem câmara do telemóvel.
