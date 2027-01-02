@@ -128,6 +128,15 @@ class MainActivity : Activity() {
         check("usb", "USB OTG (precisa do QEMU com USB, ver Sistema)")
         check("auto", "Instalação 100% automática (APAGA o disco principal; só disco novo)")
         field("key", "A tua chave de produto (opcional)")
+        val xml = field("xml", "autounattend.xml próprio (vazio = o da app)")
+        picker("Escolher autounattend.xml", xml, 15, Intent.ACTION_OPEN_DOCUMENT)
+        button("Usar o predefinido") { xml.setText("") }
+        val cmd = field("cmd", "winvm.cmd próprio (vazio = o da app)")
+        picker("Escolher winvm.cmd", cmd, 16, Intent.ACTION_OPEN_DOCUMENT)
+        val extras = field("extras", "Pasta com ficheiros extra, ou um .iso já pronto")
+        picker("Escolher pasta", extras, 17, Intent.ACTION_OPEN_DOCUMENT_TREE)
+        picker("Escolher ISO pronto", extras, 18, Intent.ACTION_OPEN_DOCUMENT)
+        button("Sem extras") { extras.setText(""); cmd.setText("") }
         check("skip", "Saltar configuração inicial do Windows")
         field("extra", "Argumentos QEMU extra (avançado, separados por espaços)")
         button("Guardar") { store(); editing = null; render() }
@@ -241,10 +250,9 @@ class MainActivity : Activity() {
         }
         add("-nic", "user,model=" + if (v.optBoolean("vnet")) "virtio-net-pci" else "e1000", "-device", "qemu-xhci", "-device", "usb-tablet", "-k", "pt")
         if (v.optBoolean("skip") || auto) {
-            add("-drive", "if=none,id=ua,format=raw,readonly=on,file=fat:/data/data/com.termux/files/home/unattend")
-            add("-device", "usb-storage,drive=ua,removable=on")
-            prep = "mkdir -p ~/unattend && cat > ~/unattend/autounattend.xml <<'FIM'\n" + (if (auto) fullUnattend(v.optString("key")) else unattend) + "\nFIM\n" +
-                (if (auto) postInstall() else "rm -f ~/unattend/winvm.cmd\n") + prep
+            val (commands, setup) = setupIso(v, auto)
+            prep = commands + prep
+            add("-drive", "media=cdrom,index=4,readonly=on,file=" + opt(setup))
         }
         if (v.optBoolean("usb")) for (k in 0..2) add("-chardev", "socket,id=usbr$k,host=127.0.0.1,port=${4540 + id * 4 + k},server=on,wait=off", "-device", "usb-redir,chardev=usbr$k")
         add("-rtc", "base=localtime", "-vnc", "127.0.0.1:$id", "-qmp", "tcp:127.0.0.1:${4440 + id},server=on,wait=off")
@@ -306,90 +314,47 @@ class MainActivity : Activity() {
         }
     }
 
-    private val winPe = """<settings pass="windowsPE">
-    <component name="Microsoft-Windows-International-Core-WinPE" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <SetupUILanguage><UILanguage>pt-BR</UILanguage></SetupUILanguage>
-      <InputLocale>0816:00000816</InputLocale><SystemLocale>pt-PT</SystemLocale>
-      <UILanguage>pt-BR</UILanguage><UserLocale>pt-PT</UserLocale>
-    </component>
-    <component name="Microsoft-Windows-PnpCustomizationsWinPE" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <DriverPaths><PathAndCredentials wcm:action="add" wcm:keyValue="Dviostor"><Path>D:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="DNetKVM"><Path>D:\NetKVM\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="Eviostor"><Path>E:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="ENetKVM"><Path>E:\NetKVM\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="Fviostor"><Path>F:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="FNetKVM"><Path>F:\NetKVM\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="Gviostor"><Path>G:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="GNetKVM"><Path>G:\NetKVM\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="Hviostor"><Path>H:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="HNetKVM"><Path>H:\NetKVM\w10\amd64</Path></PathAndCredentials></DriverPaths>
-    </component>
-    <component name="Microsoft-Windows-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <DiskConfiguration><Disk wcm:action="add"><DiskID>0</DiskID><WillWipeDisk>true</WillWipeDisk>
-        <CreatePartitions><CreatePartition wcm:action="add"><Order>1</Order><Type>Primary</Type><Extend>true</Extend></CreatePartition></CreatePartitions>
-        <ModifyPartitions><ModifyPartition wcm:action="add"><Order>1</Order><PartitionID>1</PartitionID><Format>NTFS</Format><Active>true</Active><Letter>C</Letter></ModifyPartition></ModifyPartitions>
-      </Disk></DiskConfiguration>
-      <ImageInstall><OSImage>
-        <InstallFrom><MetaData wcm:action="add"><Key>/IMAGE/INDEX</Key><Value>1</Value></MetaData></InstallFrom>
-        <InstallTo><DiskID>0</DiskID><PartitionID>1</PartitionID></InstallTo>
-      </OSImage></ImageInstall>
-      <UserData><AcceptEula>true</AcceptEula><ProductKey><Key>CHAVE</Key><WillShowUI>OnError</WillShowUI></ProductKey></UserData>
-    </component>
-  </settings>
-  """
+    // assets/autounattend.xml é o predefinido (instalação completa)
+    private fun defaultUnattend(auto: Boolean, key: String): String {
+        val full = assets.open("autounattend.xml").bufferedReader().use { it.readText() }
+        if (auto) return full.replace("CHAVE", key.filter { it.isLetterOrDigit() || it == '-' })
+        // só a configuração inicial: sem partes que instalam ou apagam o disco
+        fun String.without(tag: String) = replace(Regex("<$tag[ >].*?</$tag>", RegexOption.DOT_MATCHES_ALL), "")
+        return full.replace(Regex("<settings pass=\"windowsPE\">.*?</settings>", RegexOption.DOT_MATCHES_ALL), "")
+            .without("AutoLogon").without("FirstLogonCommands")
+            .replace("</OOBE>", "<SkipMachineOOBE>true</SkipMachineOOBE><SkipUserOOBE>true</SkipUserOOBE></OOBE>")
+    }
 
-    private val firstLogon = """</UserAccounts>
-      <AutoLogon><Enabled>true</Enabled><LogonCount>1</LogonCount><Username>Benny</Username><Password><Value></Value><PlainText>true</PlainText></Password></AutoLogon>
-      <FirstLogonCommands><SynchronousCommand wcm:action="add"><Order>1</Order>
-        <CommandLine>cmd /c for %d in (D E F G H I) do if exist %d:\winvm.cmd call %d:\winvm.cmd</CommandLine>
-      </SynchronousCommand></FirstLogonCommands>"""
-
-    private val script = """@echo off
-echo A otimizar o Windows, nao feches esta janela...
-powercfg /h off
-powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c
-powercfg /change monitor-timeout-ac 0
-for %%s in (WSearch SysMain DiagTrack) do (sc stop %%s & sc config %%s start= disabled)
-reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects" /v VisualFXSetting /t REG_DWORD /d 2 /f
-reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" /v EnableTransparency /t REG_DWORD /d 0 /f
-reg add "HKCU\System\GameConfigStore" /v GameDVR_Enabled /t REG_DWORD /d 0 /f
-reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection" /v AllowTelemetry /t REG_DWORD /d 0 /f
-if exist "%~dp0store\Add-Store.cmd" call "%~dp0store\Add-Store.cmd" <nul"""
-
-    private fun fullUnattend(key: String) = unattend
-        .replace("<settings pass=\"oobeSystem\">", winPe.replace("CHAVE", key.filter { it.isLetterOrDigit() || it == '-' }) + "<settings pass=\"oobeSystem\">")
-        .replace("<SkipMachineOOBE>true</SkipMachineOOBE>", "").replace("<SkipUserOOBE>true</SkipUserOOBE>", "")
-        .replace("</UserAccounts>", firstLogon)
-
-    // escreve o script de otimização e descarrega a Store (versão fixa) para a pen virtual
-    private fun postInstall() = "cat > ~/unattend/winvm.cmd <<'FIM'\n$script\nFIM\n" +
-        "[ -f ~/unattend/store/Add-Store.cmd ] || { mkdir -p ~/unattend/store && curl -fL https://github.com/kkkgo/ltsc-add-microsoftstore/archive/71c27702f55b7d5623b420f04be5b8d8b2617905.tar.gz | tar xz -C ~/unattend/store --strip-components=1; } || echo 'Sem Store: falhou a descarga'\n"
-
-    private val unattend = """<?xml version="1.0" encoding="utf-8"?>
-<unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
-  <settings pass="oobeSystem">
-    <component name="Microsoft-Windows-International-Core" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <InputLocale>0816:00000816</InputLocale>
-      <SystemLocale>pt-PT</SystemLocale>
-      <UILanguage>pt-BR</UILanguage>
-      <UserLocale>pt-PT</UserLocale>
-    </component>
-    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <OOBE>
-        <HideEULAPage>true</HideEULAPage>
-        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
-        <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
-        <ProtectYourPC>3</ProtectYourPC>
-        <SkipMachineOOBE>true</SkipMachineOOBE>
-        <SkipUserOOBE>true</SkipUserOOBE>
-      </OOBE>
-      <UserAccounts>
-        <LocalAccounts>
-          <LocalAccount wcm:action="add">
-            <Name>Benny</Name>
-            <Group>Administrators</Group>
-            <Password><Value></Value><PlainText>true</PlainText></Password>
-          </LocalAccount>
-        </LocalAccounts>
-      </UserAccounts>
-    </component>
-  </settings>
-</unattend>"""
+    // junta XML, winvm.cmd, Store e ficheiros extra num ISO; devolve os comandos e o caminho
+    private fun setupIso(v: JSONObject, auto: Boolean): Pair<String, String> {
+        val home = "/data/data/com.termux/files/home"
+        val dir = "$home/setup${v.getInt("id")}"
+        val extras = v.optString("extras")
+        if (extras.endsWith(".iso", true)) return "" to extras // ISO já pronto, usado tal como está
+        fun put(name: String, own: String, default: () -> String) =
+            if (own.isNotEmpty()) "cp ${sh(own)} $dir/$name || exit 1\n"
+            else "cat > $dir/$name <<'FIM'\n" + default().trimEnd() + "\nFIM\n"
+        var c = "command -v xorriso >/dev/null || pkg install -y xorriso || exit 1\nrm -rf $dir && mkdir -p $dir\n"
+        if (extras.isNotEmpty()) c += "cp -r ${sh(extras)}/. $dir/ || exit 1\n"
+        // pasta extras/ do repositório no GitHub (se não existir ou não houver internet, segue sem ela)
+        c += "curl -fsL https://github.com/Bernas1078/winvm/archive/refs/heads/main.tar.gz | tar xz -C $dir --strip-components=2 --wildcards '*/extras/*' 2>/dev/null || echo 'Sem extras do GitHub'\n"
+        c += put("autounattend.xml", v.optString("xml")) { defaultUnattend(auto, v.optString("key")) }
+        if (auto) {
+            c += put("winvm.cmd", v.optString("cmd")) { assets.open("winvm.cmd").bufferedReader().use { it.readText() } }
+            c += "sed -i 's/\\r*$/\\r/' $dir/winvm.cmd\n" +
+                "[ -f $home/store/Add-Store.cmd ] || { mkdir -p $home/store && curl -fL https://github.com/kkkgo/ltsc-add-microsoftstore/archive/71c27702f55b7d5623b420f04be5b8d8b2617905.tar.gz | tar xz -C $home/store --strip-components=1; } || echo 'Sem Store: falhou a descarga'\n" +
+                "cp -r $home/store $dir/ 2>/dev/null\n"
+        }
+        return c + "xorriso -as mkisofs -J -r -V WINVM -o $dir.iso $dir || exit 1\n" to "$dir.iso"
+    }
 
     private fun picker(label: String, target: EditText, code: Int, action: String) {
         targets[code] = target
         button(label) {
+            if (action == Intent.ACTION_OPEN_DOCUMENT_TREE) {
+                startActivityForResult(Intent(action), code)
+                return@button
+            }
             val i = Intent(action).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream")
             if (action == Intent.ACTION_OPEN_DOCUMENT) i.type = "*/*"
             else i.putExtra(Intent.EXTRA_TITLE, "win10.qcow2")
@@ -408,7 +373,7 @@ if exist "%~dp0store\Add-Store.cmd" call "%~dp0store\Add-Store.cmd" <nul"""
 
     // O Termux precisa de um caminho real, não de um URI content://
     private fun realPath(uri: Uri): String? {
-        val id = try { android.provider.DocumentsContract.getDocumentId(uri) } catch (e: Exception) { return null }
+        val id = try { if (uri.pathSegments.firstOrNull() == "tree") android.provider.DocumentsContract.getTreeDocumentId(uri) else android.provider.DocumentsContract.getDocumentId(uri) } catch (e: Exception) { return null }
         if (id.startsWith("raw:")) return id.removePrefix("raw:")
         if (uri.authority != "com.android.externalstorage.documents") return null
         val volume = id.substringBefore(':')

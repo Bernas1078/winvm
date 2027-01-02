@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+  <settings pass="windowsPE">
+    <component name="Microsoft-Windows-International-Core-WinPE" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <SetupUILanguage><UILanguage>pt-BR</UILanguage></SetupUILanguage>
+      <InputLocale>0816:00000816</InputLocale><SystemLocale>pt-PT</SystemLocale>
+      <UILanguage>pt-BR</UILanguage><UserLocale>pt-PT</UserLocale>
+    </component>
+    <component name="Microsoft-Windows-PnpCustomizationsWinPE" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <DriverPaths><PathAndCredentials wcm:action="add" wcm:keyValue="Dviostor"><Path>D:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="DNetKVM"><Path>D:\NetKVM\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="Eviostor"><Path>E:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="ENetKVM"><Path>E:\NetKVM\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="Fviostor"><Path>F:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="FNetKVM"><Path>F:\NetKVM\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="Gviostor"><Path>G:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="GNetKVM"><Path>G:\NetKVM\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="Hviostor"><Path>H:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="HNetKVM"><Path>H:\NetKVM\w10\amd64</Path></PathAndCredentials></DriverPaths>
+    </component>
+    <component name="Microsoft-Windows-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <DiskConfiguration><Disk wcm:action="add"><DiskID>1</DiskID><WillWipeDisk>true</WillWipeDisk>
+        <CreatePartitions><CreatePartition wcm:action="add"><Order>1</Order><Type>Primary</Type><Extend>true</Extend></CreatePartition></CreatePartitions>
+        <ModifyPartitions><ModifyPartition wcm:action="add"><Order>1</Order><PartitionID>1</PartitionID><Format>NTFS</Format><Active>true</Active><Letter>C</Letter></ModifyPartition></ModifyPartitions>
+      </Disk></DiskConfiguration>
+      <ImageInstall><OSImage>
+        <InstallFrom><MetaData wcm:action="add"><Key>/IMAGE/INDEX</Key><Value>1</Value></MetaData></InstallFrom>
+        <InstallTo><DiskID>1</DiskID><PartitionID>1</PartitionID></InstallTo>
+      </OSImage></ImageInstall>
+      <UserData><AcceptEula>true</AcceptEula><ProductKey><Key>CHAVE</Key><WillShowUI>OnError</WillShowUI></ProductKey></UserData>
+    </component>
+  </settings>
+  <settings pass="oobeSystem">
+    <component name="Microsoft-Windows-International-Core" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <InputLocale>0816:00000816</InputLocale>
+      <SystemLocale>pt-PT</SystemLocale>
+      <UILanguage>pt-BR</UILanguage>
+      <UserLocale>pt-PT</UserLocale>
+    </component>
+    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <OOBE>
+        <HideEULAPage>true</HideEULAPage>
+        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+        <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
+        <ProtectYourPC>3</ProtectYourPC>
+      </OOBE>
+      <UserAccounts>
+        <LocalAccounts>
+          <LocalAccount wcm:action="add">
+            <Name>Benny</Name>
+            <Group>Administrators</Group>
+            <Password><Value></Value><PlainText>true</PlainText></Password>
+          </LocalAccount>
+        </LocalAccounts>
+      </UserAccounts>
+      <AutoLogon><Enabled>true</Enabled><LogonCount>1</LogonCount><Username>Benny</Username><Password><Value></Value><PlainText>true</PlainText></Password></AutoLogon>
+      <FirstLogonCommands><SynchronousCommand wcm:action="add"><Order>1</Order>
+        <CommandLine>cmd /c for %d in (D E F G H I) do if exist %d:\winvm.cmd call %d:\winvm.cmd</CommandLine>
+      </SynchronousCommand></FirstLogonCommands>
+    </component>
+  </settings>
+</unattend>
