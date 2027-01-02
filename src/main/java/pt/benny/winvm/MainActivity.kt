@@ -219,9 +219,11 @@ class MainActivity : Activity() {
         // TCG multi-thread: mais rápido com várias CPUs e é o modo suportado e estável para x86
         add("-accel", "tcg,thread=multi,tb-size=1024")
         var prep = ""
-        for (p in listOf(d, if (auto) "" else v.optString("disk2")).filter { it.isNotEmpty() }) {
+        // O disco principal fica sempre no primeiro dispositivo IDE (Disk 0 no Windows Setup).
+        // O segundo disco, quando existe, fica no dispositivo seguinte.
+        for ((diskIndex, p) in listOf(d, if (auto) "" else v.optString("disk2")).filter { it.isNotEmpty() }.withIndex()) {
             val cache = if (v.optBoolean("fast")) ",cache=unsafe" else ""
-            add("-drive", "format=${format(p)}$cache,file=" + opt(p))
+            add("-drive", "if=ide,index=$diskIndex,format=${format(p)}$cache,file=" + opt(p))
             val src = if (p == d) v.optString("src") else ""
             val make = if (src.isEmpty()) "qemu-img create -f ${format(p)} ${sh(p)} ${gb}G" else "cp ${sh(src)} ${sh(p)}"
             prep += "mkdir -p ${sh(p.substringBeforeLast('/', "."))} && { [ -s ${sh(p)} ] || $make; } && "
