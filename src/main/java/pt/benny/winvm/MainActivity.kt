@@ -36,7 +36,7 @@ class MainActivity : Activity() {
             val v = newVm(0)
             // migra a configuração da v0.1
             for (k in listOf("disk", "iso", "size", "ram", "cpu", "ramfile")) prefs.getString(k, null)?.let { v.put(k, it) }
-            for (k in listOf("virt", "multi", "skip")) if (prefs.contains(k)) v.put(k, prefs.getBoolean(k, false))
+            for (k in listOf("virt", "skip")) if (prefs.contains(k)) v.put(k, prefs.getBoolean(k, false))
             vms.put(v)
             save()
         }
@@ -46,10 +46,15 @@ class MainActivity : Activity() {
 
     private fun newVm(id: Int) = JSONObject().put("id", id).put("name", "Windows ${id + 1}")
         .put("disk", "/storage/emulated/0/VM/win$id.qcow2").put("size", "40").put("ram", "2048")
-        .put("cpu", "4").put("skip", true).put("ramfile", "/data/data/com.termux/files/home/ram$id.bin")
+        .put("cpu", "4").put("skip", true).put("fast", true)
+        .put("ramfile", "/data/data/com.termux/files/home/ram$id.bin")
 
     private fun all() = (0 until vms.length()).map { vms.getJSONObject(it) }
-    private fun nextId() = (0..99).first { n -> all().none { it.getInt("id") == n } }
+    private fun nextId(): Int {
+        val id = (0..99).firstOrNull { n -> all().none { it.getInt("id") == n } }
+        if (id == null) { toast("Limite de 100 máquinas atingido"); return 0 }
+        return id
+    }
     private fun save() = prefs.edit().putString("vms", vms.toString()).apply()
 
     private fun render() {
@@ -100,7 +105,7 @@ class MainActivity : Activity() {
             text = label; setTextColor(Color.WHITE); isChecked = v.optBoolean(k); box.addView(this); checks[k] = this
         }
         fun store() {
-            if (edits["disk"]?.text.toString().trim() != v.optString("disk")) v.remove("src")
+            if (edits["disk"]?.text?.toString() != v.optString("disk")) v.remove("src")
             edits.forEach { (k, e) -> v.put(k, e.text.toString().trim()) }
             checks.forEach { (k, c) -> v.put(k, c.isChecked) }
             save()
@@ -114,16 +119,10 @@ class MainActivity : Activity() {
         picker("Escolher 2.º disco", disk2, 13, Intent.ACTION_OPEN_DOCUMENT)
         val iso = field("iso", "ISO (vazio se já instalado)")
         picker("Escolher ISO", iso, 12, Intent.ACTION_OPEN_DOCUMENT)
-        check("vdisk", "Disco VirtIO (instala primeiro o driver!)")
-        check("vnet", "Rede VirtIO (precisa do driver NetKVM)")
-        check("fast", "Cache de disco agressiva (rápida; risco de corromper se o QEMU fechar)")
-        val drivers = field("drivers", "ISO dos drivers virtio-win (vazio = nenhum)")
-        picker("Escolher ISO de drivers", drivers, 14, Intent.ACTION_OPEN_DOCUMENT)
-        button("Usar drivers incluídos na app") { bundledDrivers()?.let { drivers.setText(it) } }
+        check("fast", "Cache de disco agressiva (mais rápida; risco de corromper se o QEMU fechar mal)")
         field("ram", "RAM (MB)", true)
-        field("cpu", "CPUs (só com multi-thread)", true)
-        check("multi", "TCG multi-thread (pode crashar)")
-        check("virt", "RAM virtual (ficheiro)")
+        field("cpu", "CPUs", true)
+        check("virt", "RAM virtual (ficheiro; mais lento, usa só se precisares de mais RAM do que o telemóvel tem)")
         field("ramfile", "Ficheiro da RAM")
         check("usb", "USB OTG (precisa do QEMU com USB, ver Sistema)")
         check("auto", "Instalação 100% automática (APAGA o disco principal; só disco novo)")
@@ -158,30 +157,6 @@ class MainActivity : Activity() {
         }
     }
 
-    // copia assets/virtio.iso para Transferências, onde o Termux o consegue ler
-    private fun bundledDrivers(): String? {
-        if (Build.VERSION.SDK_INT < 29) { toast("Precisa de Android 10 ou superior"); return null }
-        val dir = "/storage/emulated/0/Download/WinVM"
-        if (java.io.File("$dir/virtio.iso").exists()) return "$dir/virtio.iso"
-        return try {
-            assets.open("virtio.iso").use { input ->
-                val values = ContentValues().apply {
-                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "virtio.iso")
-                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
-                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download/WinVM")
-                }
-                val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
-                contentResolver.openOutputStream(uri)!!.use { input.copyTo(it) }
-                val name = contentResolver.query(uri, arrayOf(android.provider.MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)!!
-                    .use { it.moveToFirst(); it.getString(0) }
-                "$dir/$name"
-            }
-        } catch (e: Exception) {
-            toast("Sem drivers nesta compilação: ${e.message}")
-            null
-        }
-    }
-
     private fun system() {
         val m = ActivityManager.MemoryInfo()
         (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(m)
@@ -212,43 +187,27 @@ class MainActivity : Activity() {
     private fun launch(v: JSONObject, mb: Int, n: Int, gb: Int, d: String) {
         val id = v.getInt("id")
         val auto = v.optBoolean("auto")
-        if (auto) {
-            if (v.optString("iso").isEmpty()) return toast("A instalação automática precisa do ISO do Windows")
-            val drivers = bundledDrivers() ?: return
-            v.put("drivers", drivers).put("vdisk", true).put("vnet", true)
-        }
+        if (auto && v.optString("iso").isEmpty()) return toast("A instalação automática precisa do ISO do Windows")
         val args = mutableListOf("qemu-system-x86_64")
         fun add(vararg a: String) { args.addAll(a) }
         if (v.optBoolean("virt")) add("-M", "q35,memory-backend=ram0", "-object",
             "memory-backend-file,id=ram0,size=${mb}M,share=on,mem-path=" + opt(v.optString("ramfile")))
         else add("-M", "q35")
-        val multi = v.optBoolean("multi")
-        add("-m", "${mb}M", "-cpu", "max", "-smp", if (multi) "$n" else "1")
-        add("-accel", "tcg,tb-size=512,thread=" + if (multi) "multi" else "single")
+        // disco em IDE/SATA simples: o Windows reconhece-o sem precisar de instalar nenhum driver
+        add("-m", "${mb}M", "-cpu", "max", "-smp", "$n")
+        // TCG multi-thread: mais rápido com várias CPUs e é o modo suportado e estável para x86
+        add("-accel", "tcg,thread=multi,tb-size=1024")
         var prep = ""
         for (p in listOf(d, if (auto) "" else v.optString("disk2")).filter { it.isNotEmpty() }) {
             val cache = if (v.optBoolean("fast")) ",cache=unsafe" else ""
-            if (p == d && v.optBoolean("vdisk")) {
-                add("-object", "iothread,id=io1", "-drive", "if=none,id=d0,format=${format(p)}$cache,file=" + opt(p))
-                add("-device", "virtio-blk-pci,drive=d0,iothread=io1" + if (v.optString("iso").isEmpty()) ",bootindex=0" else "")
-            } else add("-drive", "format=${format(p)}$cache,file=" + opt(p))
+            add("-drive", "format=${format(p)}$cache,file=" + opt(p))
             val src = if (p == d) v.optString("src") else ""
             val make = if (src.isEmpty()) "qemu-img create -f ${format(p)} ${sh(p)} ${gb}G" else "cp ${sh(src)} ${sh(p)}"
             prep += "mkdir -p ${sh(p.substringBeforeLast('/', "."))} && { [ -s ${sh(p)} ] || $make; } && "
         }
         val iso = v.optString("iso")
         if (iso.isNotEmpty()) add("-cdrom", iso, "-boot", "order=cd,once=d")
-        val drivers = v.optString("drivers")
-        if (drivers.isNotEmpty()) {
-            add("-drive", "media=cdrom,index=3,readonly=on,file=" + opt(drivers))
-            if (!v.optBoolean("vdisk")) {
-                // disco vazio só para o Windows reconhecer o controlador e instalar o driver
-                val dummy = "/data/data/com.termux/files/home/virtio-dummy$id.qcow2"
-                prep += "{ [ -s $dummy ] || qemu-img create -f qcow2 $dummy 1G; } && "
-                add("-drive", "if=none,id=dummy,format=qcow2,file=$dummy", "-device", "virtio-blk-pci,drive=dummy")
-            }
-        }
-        add("-nic", "user,model=" + if (v.optBoolean("vnet")) "virtio-net-pci" else "e1000", "-device", "qemu-xhci", "-device", "usb-tablet", "-k", "pt")
+        add("-nic", "user,model=e1000", "-device", "qemu-xhci", "-device", "usb-tablet", "-k", "pt")
         if (v.optBoolean("skip") || auto) {
             val (commands, setup) = setupIso(v, auto)
             prep = commands + prep
@@ -335,9 +294,10 @@ class MainActivity : Activity() {
             if (own.isNotEmpty()) "cp ${sh(own)} $dir/$name || exit 1\n"
             else "cat > $dir/$name <<'FIM'\n" + default().trimEnd() + "\nFIM\n"
         var c = "command -v xorriso >/dev/null || pkg install -y xorriso || exit 1\nrm -rf $dir && mkdir -p $dir\n"
-        if (extras.isNotEmpty()) c += "cp -r ${sh(extras)}/. $dir/ || exit 1\n"
-        // pasta extras/ do repositório no GitHub (se não existir ou não houver internet, segue sem ela)
+        // pasta extras/ do repositório no GitHub primeiro (se não existir ou não houver internet, segue sem ela);
+        // os extras do próprio Bernardo vêm a seguir, para poderem substituir ficheiros com o mesmo nome
         c += "curl -fsL https://github.com/Bernas1078/winvm/archive/refs/heads/main.tar.gz | tar xz -C $dir --strip-components=2 --wildcards '*/extras/*' 2>/dev/null || echo 'Sem extras do GitHub'\n"
+        if (extras.isNotEmpty()) c += "cp -r ${sh(extras)}/. $dir/ || exit 1\n"
         c += put("autounattend.xml", v.optString("xml")) { defaultUnattend(auto, v.optString("key")) }
         if (auto) {
             c += put("winvm.cmd", v.optString("cmd")) { assets.open("winvm.cmd").bufferedReader().use { it.readText() } }
@@ -364,8 +324,8 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         super.onActivityResult(code, result, data)
-        val uri = data?.data ?: return
         if (result != RESULT_OK) return
+        val uri = data?.data ?: return
         val path = realPath(uri)
         if (path == null) toast("Escolhe pela memória do telemóvel ou SD, não por Recentes/Transferências")
         else targets[code]?.setText(path)

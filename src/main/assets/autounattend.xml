@@ -6,9 +6,6 @@
       <InputLocale>0816:00000816</InputLocale><SystemLocale>pt-PT</SystemLocale>
       <UILanguage>pt-BR</UILanguage><UserLocale>pt-PT</UserLocale>
     </component>
-    <component name="Microsoft-Windows-PnpCustomizationsWinPE" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <DriverPaths><PathAndCredentials wcm:action="add" wcm:keyValue="Dviostor"><Path>D:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="DNetKVM"><Path>D:\NetKVM\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="Eviostor"><Path>E:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="ENetKVM"><Path>E:\NetKVM\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="Fviostor"><Path>F:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="FNetKVM"><Path>F:\NetKVM\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="Gviostor"><Path>G:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="GNetKVM"><Path>G:\NetKVM\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="Hviostor"><Path>H:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="HNetKVM"><Path>H:\NetKVM\w10\amd64</Path></PathAndCredentials></DriverPaths>
-    </component>
     <component name="Microsoft-Windows-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
       <DiskConfiguration><Disk wcm:action="add"><DiskID>1</DiskID><WillWipeDisk>true</WillWipeDisk>
         <CreatePartitions><CreatePartition wcm:action="add"><Order>1</Order><Type>Primary</Type><Extend>true</Extend></CreatePartition></CreatePartitions>

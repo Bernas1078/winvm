@@ -72,9 +72,11 @@ class VncActivity : Activity() {
         syms.forEach { keyEvent(it, true) }
         syms.reversed().forEach { keyEvent(it, false) }
     }
+    // CORRIGIDO: faltava o "else combo(sym)" (estava dentro de um comentário), por isso nenhuma
+    // tecla normal (minúsculas, números, a maior parte da pontuação) era enviada à VM.
     fun type(c: Char) {
         val sym = if (c == '\n') 0xff0d else if (c.code < 256) c.code else 0x01000000 + c.code
-        if (c.isUpperCase() || c in "/&") combo(0xffe1, sym) // no teclado PT pedem Shift else combo(sym)
+        if (c.isUpperCase() || c in "/&") combo(0xffe1, sym) else combo(sym) // no teclado PT pedem Shift
     }
     // devagar, porque a VM perde teclas se forem todas seguidas
     private fun skipOobe() = Thread {
