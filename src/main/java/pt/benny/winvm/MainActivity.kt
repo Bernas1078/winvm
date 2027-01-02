@@ -301,12 +301,12 @@ class MainActivity : Activity() {
         val full = assets.open("autounattend.xml").bufferedReader().use { it.readText() }
         if (auto) return full.replace("CHAVE", key.filter { it.isLetterOrDigit() || it == '-' })
         fun String.without(tag: String) = replace(Regex("<$tag[ >].*?</$tag>", RegexOption.DOT_MATCHES_ALL), "")
-        return full.replace(Regex("<settings pass="windowsPE">.*?</settings>", RegexOption.DOT_MATCHES_ALL), "")
+        return full.replace(Regex("<settings pass=\\"windowsPE\\">.*?</settings>", RegexOption.DOT_MATCHES_ALL), "")
             .without("AutoLogon").without("FirstLogonCommands")
             .replace("</OOBE>", "<SkipMachineOOBE>true</SkipMachineOOBE><SkipUserOOBE>true</SkipUserOOBE></OOBE>")
     }
 
-    // Cria apenas o ISO de resposta automática, com o XML; sem scripts nem pasta extras.
+    // Cria apenas o ISO de resposta automática, com o XML; sem scripts ou ficheiros adicionais.
     private fun setupIso(v: JSONObject, auto: Boolean): Pair<String, String> {
         val home = "/data/data/com.termux/files/home"
         val dir = "$home/setup${v.getInt("id")}"
