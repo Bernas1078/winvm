@@ -126,6 +126,8 @@ class MainActivity : Activity() {
         check("virt", "RAM virtual (ficheiro)")
         field("ramfile", "Ficheiro da RAM")
         check("usb", "USB OTG (precisa do QEMU com USB, ver Sistema)")
+        check("auto", "Instalação 100% automática (APAGA o disco principal; só disco novo)")
+        field("key", "A tua chave de produto (opcional)")
         check("skip", "Saltar configuração inicial do Windows")
         field("extra", "Argumentos QEMU extra (avançado, separados por espaços)")
         button("Guardar") { store(); editing = null; render() }
@@ -200,6 +202,12 @@ class MainActivity : Activity() {
 
     private fun launch(v: JSONObject, mb: Int, n: Int, gb: Int, d: String) {
         val id = v.getInt("id")
+        val auto = v.optBoolean("auto")
+        if (auto) {
+            if (v.optString("iso").isEmpty()) return toast("A instalação automática precisa do ISO do Windows")
+            val drivers = bundledDrivers() ?: return
+            v.put("drivers", drivers).put("vdisk", true).put("vnet", true)
+        }
         val args = mutableListOf("qemu-system-x86_64")
         fun add(vararg a: String) { args.addAll(a) }
         if (v.optBoolean("virt")) add("-M", "q35,memory-backend=ram0", "-object",
@@ -209,7 +217,7 @@ class MainActivity : Activity() {
         add("-m", "${mb}M", "-cpu", "max", "-smp", if (multi) "$n" else "1")
         add("-accel", "tcg,tb-size=512,thread=" + if (multi) "multi" else "single")
         var prep = ""
-        for (p in listOf(d, v.optString("disk2")).filter { it.isNotEmpty() }) {
+        for (p in listOf(d, if (auto) "" else v.optString("disk2")).filter { it.isNotEmpty() }) {
             val cache = if (v.optBoolean("fast")) ",cache=unsafe" else ""
             if (p == d && v.optBoolean("vdisk")) {
                 add("-object", "iothread,id=io1", "-drive", "if=none,id=d0,format=${format(p)}$cache,file=" + opt(p))
@@ -232,15 +240,17 @@ class MainActivity : Activity() {
             }
         }
         add("-nic", "user,model=" + if (v.optBoolean("vnet")) "virtio-net-pci" else "e1000", "-device", "qemu-xhci", "-device", "usb-tablet", "-k", "pt")
-        if (v.optBoolean("skip")) {
+        if (v.optBoolean("skip") || auto) {
             add("-drive", "if=none,id=ua,format=raw,readonly=on,file=fat:/data/data/com.termux/files/home/unattend")
             add("-device", "usb-storage,drive=ua,removable=on")
-            prep = "mkdir -p ~/unattend && cat > ~/unattend/autounattend.xml <<'FIM'\n$unattend\nFIM\n" + prep
+            prep = "mkdir -p ~/unattend && cat > ~/unattend/autounattend.xml <<'FIM'\n" + (if (auto) fullUnattend(v.optString("key")) else unattend) + "\nFIM\n" +
+                (if (auto) postInstall() else "rm -f ~/unattend/winvm.cmd\n") + prep
         }
         if (v.optBoolean("usb")) for (k in 0..2) add("-chardev", "socket,id=usbr$k,host=127.0.0.1,port=${4540 + id * 4 + k},server=on,wait=off", "-device", "usb-redir,chardev=usbr$k")
         add("-rtc", "base=localtime", "-vnc", "127.0.0.1:$id", "-qmp", "tcp:127.0.0.1:${4440 + id},server=on,wait=off")
         args.addAll(v.optString("extra").split(" ").filter { it.isNotEmpty() })
         if (run(prep + "termux-wake-lock && " + args.joinToString(" ") { sh(it) } + "; echo \"QEMU terminou: $?\"; pgrep -f '^qemu-system' >/dev/null || termux-wake-unlock")) {
+            v.put("auto", false); save() // só uma vez, para nunca apagar o disco por engano
             launched[id] = SystemClock.elapsedRealtime(); state[id] = "A iniciar"; show()
         }
     }
@@ -296,12 +306,63 @@ class MainActivity : Activity() {
         }
     }
 
+    private val winPe = """<settings pass="windowsPE">
+    <component name="Microsoft-Windows-International-Core-WinPE" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <SetupUILanguage><UILanguage>pt-BR</UILanguage></SetupUILanguage>
+      <InputLocale>0816:00000816</InputLocale><SystemLocale>pt-PT</SystemLocale>
+      <UILanguage>pt-BR</UILanguage><UserLocale>pt-PT</UserLocale>
+    </component>
+    <component name="Microsoft-Windows-PnpCustomizationsWinPE" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <DriverPaths><PathAndCredentials wcm:action="add" wcm:keyValue="Dviostor"><Path>D:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="DNetKVM"><Path>D:\NetKVM\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="Eviostor"><Path>E:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="ENetKVM"><Path>E:\NetKVM\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="Fviostor"><Path>F:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="FNetKVM"><Path>F:\NetKVM\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="Gviostor"><Path>G:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="GNetKVM"><Path>G:\NetKVM\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="Hviostor"><Path>H:\viostor\w10\amd64</Path></PathAndCredentials><PathAndCredentials wcm:action="add" wcm:keyValue="HNetKVM"><Path>H:\NetKVM\w10\amd64</Path></PathAndCredentials></DriverPaths>
+    </component>
+    <component name="Microsoft-Windows-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <DiskConfiguration><Disk wcm:action="add"><DiskID>0</DiskID><WillWipeDisk>true</WillWipeDisk>
+        <CreatePartitions><CreatePartition wcm:action="add"><Order>1</Order><Type>Primary</Type><Extend>true</Extend></CreatePartition></CreatePartitions>
+        <ModifyPartitions><ModifyPartition wcm:action="add"><Order>1</Order><PartitionID>1</PartitionID><Format>NTFS</Format><Active>true</Active><Letter>C</Letter></ModifyPartition></ModifyPartitions>
+      </Disk></DiskConfiguration>
+      <ImageInstall><OSImage>
+        <InstallFrom><MetaData wcm:action="add"><Key>/IMAGE/INDEX</Key><Value>1</Value></MetaData></InstallFrom>
+        <InstallTo><DiskID>0</DiskID><PartitionID>1</PartitionID></InstallTo>
+      </OSImage></ImageInstall>
+      <UserData><AcceptEula>true</AcceptEula><ProductKey><Key>CHAVE</Key><WillShowUI>OnError</WillShowUI></ProductKey></UserData>
+    </component>
+  </settings>
+  """
+
+    private val firstLogon = """</UserAccounts>
+      <AutoLogon><Enabled>true</Enabled><LogonCount>1</LogonCount><Username>Benny</Username><Password><Value></Value><PlainText>true</PlainText></Password></AutoLogon>
+      <FirstLogonCommands><SynchronousCommand wcm:action="add"><Order>1</Order>
+        <CommandLine>cmd /c for %d in (D E F G H I) do if exist %d:\winvm.cmd call %d:\winvm.cmd</CommandLine>
+      </SynchronousCommand></FirstLogonCommands>"""
+
+    private val script = """@echo off
+echo A otimizar o Windows, nao feches esta janela...
+powercfg /h off
+powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c
+powercfg /change monitor-timeout-ac 0
+for %%s in (WSearch SysMain DiagTrack) do (sc stop %%s & sc config %%s start= disabled)
+reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects" /v VisualFXSetting /t REG_DWORD /d 2 /f
+reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" /v EnableTransparency /t REG_DWORD /d 0 /f
+reg add "HKCU\System\GameConfigStore" /v GameDVR_Enabled /t REG_DWORD /d 0 /f
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection" /v AllowTelemetry /t REG_DWORD /d 0 /f
+if exist "%~dp0store\Add-Store.cmd" call "%~dp0store\Add-Store.cmd" <nul"""
+
+    private fun fullUnattend(key: String) = unattend
+        .replace("<settings pass=\"oobeSystem\">", winPe.replace("CHAVE", key.filter { it.isLetterOrDigit() || it == '-' }) + "<settings pass=\"oobeSystem\">")
+        .replace("<SkipMachineOOBE>true</SkipMachineOOBE>", "").replace("<SkipUserOOBE>true</SkipUserOOBE>", "")
+        .replace("</UserAccounts>", firstLogon)
+
+    // escreve o script de otimização e descarrega a Store (versão fixa) para a pen virtual
+    private fun postInstall() = "cat > ~/unattend/winvm.cmd <<'FIM'\n$script\nFIM\n" +
+        "[ -f ~/unattend/store/Add-Store.cmd ] || { mkdir -p ~/unattend/store && curl -fL https://github.com/kkkgo/ltsc-add-microsoftstore/archive/71c27702f55b7d5623b420f04be5b8d8b2617905.tar.gz | tar xz -C ~/unattend/store --strip-components=1; } || echo 'Sem Store: falhou a descarga'\n"
+
     private val unattend = """<?xml version="1.0" encoding="utf-8"?>
 <unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
   <settings pass="oobeSystem">
     <component name="Microsoft-Windows-International-Core" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
       <InputLocale>0816:00000816</InputLocale>
       <SystemLocale>pt-PT</SystemLocale>
+      <UILanguage>pt-BR</UILanguage>
       <UserLocale>pt-PT</UserLocale>
     </component>
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
@@ -310,6 +371,8 @@ class MainActivity : Activity() {
         <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
         <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
         <ProtectYourPC>3</ProtectYourPC>
+        <SkipMachineOOBE>true</SkipMachineOOBE>
+        <SkipUserOOBE>true</SkipUserOOBE>
       </OOBE>
       <UserAccounts>
         <LocalAccounts>

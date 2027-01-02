@@ -40,6 +40,11 @@ class VncActivity : Activity() {
         key("Win") { combo(0xffeb) }
         key("Ctrl+Alt+Del") { combo(0xffe3, 0xffe9, 0xffff) }
         key("Shift+F10") { combo(0xffe1, 0xffc7) }
+        key("Saltar OOBE") {
+            android.app.AlertDialog.Builder(this)
+                .setMessage("Abre primeiro o Shift+F10 e espera pela janela preta. Escrever os comandos agora?")
+                .setPositiveButton("Escrever") { _, _ -> skipOobe() }.setNegativeButton("Cancelar", null).show()
+        }
         key("Alt+Tab") { combo(0xffe9, 0xff09) }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; fitsSystemWindows = true; setBackgroundColor(Color.BLACK)
@@ -69,8 +74,18 @@ class VncActivity : Activity() {
     }
     fun type(c: Char) {
         val sym = if (c == '\n') 0xff0d else if (c.code < 256) c.code else 0x01000000 + c.code
-        if (c.isUpperCase()) combo(0xffe1, sym) else combo(sym)
+        if (c.isUpperCase() || c in "/&") combo(0xffe1, sym) // no teclado PT pedem Shift else combo(sym)
     }
+    // devagar, porque a VM perde teclas se forem todas seguidas
+    private fun skipOobe() = Thread {
+        val lines = listOf("net user Benny /add", "net localgroup Administradores Benny /add",
+            "cd oobe", "msoobe && shutdown -r -t 0")
+        for (line in lines) {
+            for (c in "$line\n") { type(c); Thread.sleep(120) }
+            Thread.sleep(8000)
+        }
+    }.start()
+
     fun pointer(x: Int, y: Int, mask: Int) = send { writeByte(5); writeByte(mask); writeShort(x); writeShort(y) }
 
     // Teclado físico (OTG/Bluetooth): envia premir e largar em separado, para os atalhos funcionarem
