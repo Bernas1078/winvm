@@ -4,7 +4,7 @@
 
   <!-- Workflow A: Fresh install (boot-from-media)
        File destination: \autounattend.xml at root of install media
-       Windows 10 Enterprise LTSC 22H2, pt-PT, MBR/BIOS disk 1, local admin "Benny" -->
+       Windows 10 Enterprise LTSC 22H2, pt-PT, MBR/BIOS disk 0, local admin "Benny" -->
 
   <settings pass="windowsPE">
 
@@ -31,7 +31,7 @@
                xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
       <DiskConfiguration>
         <Disk wcm:action="add">
-          <DiskID>1</DiskID>
+          <DiskID>0</DiskID>
           <WillWipeDisk>true</WillWipeDisk>
           <CreatePartitions>
             <CreatePartition wcm:action="add">
@@ -55,7 +55,7 @@
       <ImageInstall>
         <OSImage>
           <InstallTo>
-            <DiskID>1</DiskID>
+            <DiskID>0</DiskID>
             <PartitionID>1</PartitionID>
           </InstallTo>
         </OSImage>
