@@ -309,9 +309,9 @@ class MainActivity : Activity() {
     // Cria o ISO de resposta automática apenas com o autounattend.xml.
     private fun setupIso(v: JSONObject, auto: Boolean): Pair<String, String> {
         val home = "/data/data/com.termux/files/home"
-        val dir = "$home/setup\${v.getInt("id")}"
+        val dir = "$home/setup${v.getInt("id")}"
         fun put(name: String, own: String, default: () -> String) =
-            if (own.isNotEmpty()) "cp \${sh(own)} $dir/$name || exit 1\n"
+            if (own.isNotEmpty()) "cp ${sh(own)} $dir/$name || exit 1\n"
             else "cat > $dir/$name <<'FIM'\n" + default().trimEnd() + "\nFIM\n"
         var c = "command -v xorriso >/dev/null || pkg install -y xorriso || exit 1\nrm -rf $dir && mkdir -p $dir\n"
         c += put("autounattend.xml", v.optString("xml")) { defaultUnattend(auto, v.optString("key")) }
