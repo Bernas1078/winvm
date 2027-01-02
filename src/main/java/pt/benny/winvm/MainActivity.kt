@@ -191,11 +191,8 @@ class MainActivity : Activity() {
         val result = mutableListOf<String>()
         val token = StringBuilder()
         var quote: Char? = null
-        var escaped = false
         var started = false
         for (ch in input) {
-            if (escaped) { token.append(ch); escaped = false; started = true; continue }
-            if (ch == '\\' && quote != '\'') { escaped = true; started = true; continue }
             if (quote != null) {
                 if (ch == quote) quote = null else token.append(ch)
                 started = true
@@ -207,7 +204,6 @@ class MainActivity : Activity() {
                 else -> { token.append(ch); started = true }
             }
         }
-        if (escaped) token.append('\\')
         require(quote == null) { "Aspas não fechadas nos argumentos QEMU extra" }
         if (started) result += token.toString()
         return result
