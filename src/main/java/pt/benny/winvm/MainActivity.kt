@@ -315,10 +315,6 @@ class MainActivity : Activity() {
             else "cat > $dir/$name <<'FIM'\n" + default().trimEnd() + "\nFIM\n"
         var c = "command -v xorriso >/dev/null || pkg install -y xorriso || exit 1\nrm -rf $dir && mkdir -p $dir\n"
         c += put("autounattend.xml", v.optString("xml")) { defaultUnattend(auto, v.optString("key")) }
-        if (auto) {
-            c += "[ -f $home/store/Add-Store.cmd ] || { mkdir -p $home/store && curl -fL https://github.com/kkkgo/ltsc-add-microsoftstore/archive/71c27702f55b7d5623b420f04be5b8d8b2617905.tar.gz | tar xz -C $home/store --strip-components=1; } || echo 'Sem Store: falhou a descarga'\n" +
-                "cp -r $home/store $dir/ 2>/dev/null\n"
-        }
         return c + "xorriso -as mkisofs -J -r -V WINVM -o $dir.iso $dir || exit 1\n" to "$dir.iso"
     }
 
