@@ -4,7 +4,7 @@
 
   <!-- Workflow A: Fresh install (boot-from-media)
        File destination: \autounattend.xml at root of install media
-       Windows 10 Enterprise LTSC 22H2, pt-PT, GPT disk 1, local admin "Benny" -->
+       Windows 10 Enterprise LTSC 22H2, pt-PT, MBR/BIOS disk 1, local admin "Benny" -->
 
   <settings pass="windowsPE">
 
@@ -115,22 +115,9 @@
           <LocalAccount wcm:action="add">
             <Name>Benny</Name>
             <Group>Administrators</Group>
-            <Password>
-              <Value>UABhAHMAcwB3AG8AcgBkAA==</Value>
-              <PlainText>false</PlainText>
-            </Password>
           </LocalAccount>
         </LocalAccounts>
       </UserAccounts>
-      <AutoLogon>
-        <Enabled>true</Enabled>
-        <LogonCount>1</LogonCount>
-        <Username>Benny</Username>
-        <Password>
-          <Value>UABhAHMAcwB3AG8AcgBkAA==</Value>
-          <PlainText>false</PlainText>
-        </Password>
-      </AutoLogon>
       <FirstLogonCommands />
     </component>
 
