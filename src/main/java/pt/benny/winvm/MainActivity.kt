@@ -133,12 +133,6 @@ class MainActivity : Activity() {
         val xml = field("xml", "autounattend.xml próprio (vazio = o da app)")
         picker("Escolher autounattend.xml", xml, 15, Intent.ACTION_OPEN_DOCUMENT)
         button("Usar o predefinido") { xml.setText("") }
-        val cmd = field("cmd", "winvm.cmd próprio (vazio = o da app)")
-        picker("Escolher winvm.cmd", cmd, 16, Intent.ACTION_OPEN_DOCUMENT)
-        val extras = field("extras", "Pasta com ficheiros extra, ou um .iso já pronto")
-        picker("Escolher pasta", extras, 17, Intent.ACTION_OPEN_DOCUMENT_TREE)
-        picker("Escolher ISO pronto", extras, 18, Intent.ACTION_OPEN_DOCUMENT)
-        button("Sem extras") { extras.setText(""); cmd.setText("") }
         check("skip", "Saltar configuração inicial do Windows")
         field("extra", "Argumentos QEMU extra (avançado, separados por espaços)")
         button("Guardar") { store(); editing = null; render() }
@@ -302,55 +296,30 @@ class MainActivity : Activity() {
         }
     }
 
-    // assets/autounattend.xml é o predefinido (instalação completa)
-    private fun defaultUnattend(auto: Boolean, key: String, includeCmd: Boolean): String {
+    // assets/autounattend.xml é o predefinido; não depende de scripts ou pastas externas removidas.
+    private fun defaultUnattend(auto: Boolean, key: String): String {
         val full = assets.open("autounattend.xml").bufferedReader().use { it.readText() }
-        if (auto) {
-            val keyed = full.replace("CHAVE", key.filter { it.isLetterOrDigit() || it == '-' })
-            if (!includeCmd) return keyed
-            val firstLogon = """<FirstLogonCommands>
-        <SynchronousCommand wcm:action="add">
-          <Order>1</Order>
-          <Description>Executar winvm.cmd</Description>
-          <CommandLine>cmd /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\\winvm.cmd call %d:\\winvm.cmd</CommandLine>
-          <RequiresUserInput>false</RequiresUserInput>
-        </SynchronousCommand>
-      </FirstLogonCommands>"""
-            return keyed.replace("<FirstLogonCommands />", firstLogon)
-        }
-        // Só configuração inicial: sem partes que instalam ou apagam o disco.
+        if (auto) return full.replace("CHAVE", key.filter { it.isLetterOrDigit() || it == '-' })
         fun String.without(tag: String) = replace(Regex("<$tag[ >].*?</$tag>", RegexOption.DOT_MATCHES_ALL), "")
-        return full.replace(Regex("<settings pass=\"windowsPE\">.*?</settings>", RegexOption.DOT_MATCHES_ALL), "")
+        return full.replace(Regex("<settings pass="windowsPE">.*?</settings>", RegexOption.DOT_MATCHES_ALL), "")
             .without("AutoLogon").without("FirstLogonCommands")
             .replace("</OOBE>", "<SkipMachineOOBE>true</SkipMachineOOBE><SkipUserOOBE>true</SkipUserOOBE></OOBE>")
     }
 
-    // junta XML, winvm.cmd, Store e ficheiros extra num ISO; devolve os comandos e o caminho
+    // Cria apenas o ISO de resposta automática, com o XML; sem scripts nem pasta extras.
     private fun setupIso(v: JSONObject, auto: Boolean): Pair<String, String> {
         val home = "/data/data/com.termux/files/home"
         val dir = "$home/setup${v.getInt("id")}"
-        val extras = v.optString("extras")
-        if (extras.endsWith(".iso", true)) return "" to extras // ISO já pronto, usado tal como está
-        val hasBundledCmd = assets.list("")?.contains("winvm.cmd") == true
-        val hasCmd = v.optString("cmd").isNotEmpty() || hasBundledCmd
         fun put(name: String, own: String, default: () -> String) =
-            if (own.isNotEmpty()) "cp ${sh(own)} $dir/$name || exit 1\n"
-            else "cat > $dir/$name <<'FIM'\n" + default().trimEnd() + "\nFIM\n"
-        var c = "command -v xorriso >/dev/null || pkg install -y xorriso || exit 1\nrm -rf $dir && mkdir -p $dir\n"
-        // pasta extras/ do repositório no GitHub primeiro (se não existir ou não houver internet, segue sem ela);
-        // os extras do próprio Bernardo vêm a seguir, para poderem substituir ficheiros com o mesmo nome
-        c += "curl -fsL https://github.com/Bernas1078/winvm/archive/refs/heads/main.tar.gz | tar xz -C $dir --strip-components=2 --wildcards '*/extras/*' 2>/dev/null || echo 'Sem extras do GitHub'\n"
-        if (extras.isNotEmpty()) c += "cp -r ${sh(extras)}/. $dir/ || exit 1\n"
-        c += put("autounattend.xml", v.optString("xml")) { defaultUnattend(auto, v.optString("key"), hasCmd) }
+            if (own.isNotEmpty()) "cp ${sh(own)} $dir/$name || exit 1\\n"
+            else "cat > $dir/$name <<'FIM'\\n" + default().trimEnd() + "\\nFIM\\n"
+        var c = "command -v xorriso >/dev/null || pkg install -y xorriso || exit 1\\nrm -rf $dir && mkdir -p $dir\\n"
+        c += put("autounattend.xml", v.optString("xml")) { defaultUnattend(auto, v.optString("key")) }
         if (auto) {
-            if (hasCmd) {
-                c += put("winvm.cmd", v.optString("cmd")) { assets.open("winvm.cmd").bufferedReader().use { it.readText() } }
-                c += "sed -i 's/\\r*$/\\r/' $dir/winvm.cmd\n"
-            }
-            c += "[ -f $home/store/Add-Store.cmd ] || { mkdir -p $home/store && curl -fL https://github.com/kkkgo/ltsc-add-microsoftstore/archive/71c27702f55b7d5623b420f04be5b8d8b2617905.tar.gz | tar xz -C $home/store --strip-components=1; } || echo 'Sem Store: falhou a descarga'\n" +
-                "cp -r $home/store $dir/ 2>/dev/null\n"
+            c += "[ -f $home/store/Add-Store.cmd ] || { mkdir -p $home/store && curl -fL https://github.com/kkkgo/ltsc-add-microsoftstore/archive/71c27702f55b7d5623b420f04be5b8d8b2617905.tar.gz | tar xz -C $home/store --strip-components=1; } || echo 'Sem Store: falhou a descarga'\\n" +
+                "cp -r $home/store $dir/ 2>/dev/null\\n"
         }
-        return c + "xorriso -as mkisofs -J -r -V WINVM -o $dir.iso $dir || exit 1\n" to "$dir.iso"
+        return c + "xorriso -as mkisofs -J -r -V WINVM -o $dir.iso $dir || exit 1\\n" to "$dir.iso"
     }
 
     private fun picker(label: String, target: EditText, code: Int, action: String) {
