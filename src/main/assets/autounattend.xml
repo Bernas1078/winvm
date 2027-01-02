@@ -4,7 +4,7 @@
 
   <!-- Workflow A: Fresh install (boot-from-media)
        File destination: \autounattend.xml at root of install media
-       Windows 10 Enterprise LTSC 22H2, pt-PT, GPT disk 1, local admin "Benny" -->
+       Windows 10 Enterprise LTSC 22H2, pt-PT, MBR/BIOS disk 1, local admin "Benny" -->
 
   <settings pass="windowsPE">
 
@@ -36,16 +36,6 @@
           <CreatePartitions>
             <CreatePartition wcm:action="add">
               <Order>1</Order>
-              <Type>EFI</Type>
-              <Size>100</Size>
-            </CreatePartition>
-            <CreatePartition wcm:action="add">
-              <Order>2</Order>
-              <Type>MSR</Type>
-              <Size>16</Size>
-            </CreatePartition>
-            <CreatePartition wcm:action="add">
-              <Order>3</Order>
               <Type>Primary</Type>
               <Extend>true</Extend>
             </CreatePartition>
@@ -54,18 +44,9 @@
             <ModifyPartition wcm:action="add">
               <Order>1</Order>
               <PartitionID>1</PartitionID>
-              <Label>System</Label>
-              <Format>FAT32</Format>
-            </ModifyPartition>
-            <ModifyPartition wcm:action="add">
-              <Order>2</Order>
-              <PartitionID>2</PartitionID>
-            </ModifyPartition>
-            <ModifyPartition wcm:action="add">
-              <Order>3</Order>
-              <PartitionID>3</PartitionID>
               <Label>Windows</Label>
               <Format>NTFS</Format>
+              <Active>true</Active>
               <Letter>C</Letter>
             </ModifyPartition>
           </ModifyPartitions>
@@ -75,7 +56,7 @@
         <OSImage>
           <InstallTo>
             <DiskID>1</DiskID>
-            <PartitionID>3</PartitionID>
+            <PartitionID>1</PartitionID>
           </InstallTo>
         </OSImage>
       </ImageInstall>
@@ -134,22 +115,9 @@
           <LocalAccount wcm:action="add">
             <Name>Benny</Name>
             <Group>Administrators</Group>
-            <Password>
-              <Value>UABhAHMAcwB3AG8AcgBkAA==</Value>
-              <PlainText>false</PlainText>
-            </Password>
           </LocalAccount>
         </LocalAccounts>
       </UserAccounts>
-      <AutoLogon>
-        <Enabled>true</Enabled>
-        <LogonCount>1</LogonCount>
-        <Username>Benny</Username>
-        <Password>
-          <Value>UABhAHMAcwB3AG8AcgBkAA==</Value>
-          <PlainText>false</PlainText>
-        </Password>
-      </AutoLogon>
       <FirstLogonCommands />
     </component>
 

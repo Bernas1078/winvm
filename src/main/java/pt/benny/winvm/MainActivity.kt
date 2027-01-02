@@ -50,9 +50,9 @@ class MainActivity : Activity() {
         .put("ramfile", "/data/data/com.termux/files/home/ram$id.bin")
 
     private fun all() = (0 until vms.length()).map { vms.getJSONObject(it) }
-    private fun nextId(): Int {
+    private fun nextId(): Int? {
         val id = (0..99).firstOrNull { n -> all().none { it.getInt("id") == n } }
-        if (id == null) { toast("Limite de 100 máquinas atingido"); return 0 }
+        if (id == null) toast("Limite de 100 máquinas atingido")
         return id
     }
     private fun save() = prefs.edit().putString("vms", vms.toString()).apply()
@@ -85,7 +85,10 @@ class MainActivity : Activity() {
             button("Reiniciar", b) { confirm("Reiniciar à força?") { qmp(id, "system_reset") } }
             button("Forçar", b) { confirm("Parar já? Podes perder dados.") { qmp(id, "quit") } }
         }
-        button("+ Nova máquina") { vms.put(newVm(nextId())); save(); render() }
+        button("+ Nova máquina") {
+            val id = nextId() ?: return@button
+            vms.put(newVm(id)); save(); render()
+        }
         show()
     }
 
@@ -130,19 +133,13 @@ class MainActivity : Activity() {
         val xml = field("xml", "autounattend.xml próprio (vazio = o da app)")
         picker("Escolher autounattend.xml", xml, 15, Intent.ACTION_OPEN_DOCUMENT)
         button("Usar o predefinido") { xml.setText("") }
-        val cmd = field("cmd", "winvm.cmd próprio (vazio = o da app)")
-        picker("Escolher winvm.cmd", cmd, 16, Intent.ACTION_OPEN_DOCUMENT)
-        val extras = field("extras", "Pasta com ficheiros extra, ou um .iso já pronto")
-        picker("Escolher pasta", extras, 17, Intent.ACTION_OPEN_DOCUMENT_TREE)
-        picker("Escolher ISO pronto", extras, 18, Intent.ACTION_OPEN_DOCUMENT)
-        button("Sem extras") { extras.setText(""); cmd.setText("") }
         check("skip", "Saltar configuração inicial do Windows")
         field("extra", "Argumentos QEMU extra (avançado, separados por espaços)")
         button("Guardar") { store(); editing = null; render() }
         button("Duplicar") {
             if (state[v.getInt("id")] == "Ligada") return@button toast("Desliga a máquina antes de duplicar")
             store()
-            val id = nextId()
+            val id = nextId() ?: return@button
             val c = JSONObject(v.toString()).put("id", id).put("name", v.getString("name") + " (cópia)")
                 .put("src", v.getString("disk")).put("disk", v.getString("disk").substringBeforeLast('.') + "-$id.qcow2")
                 .put("disk2", "").put("ramfile", "/data/data/com.termux/files/home/ram$id.bin")
@@ -178,8 +175,32 @@ class MainActivity : Activity() {
         if (state[id] == "Ligada" || state[id] == "A iniciar") return toast("Já está a correr")
         val m = ActivityManager.MemoryInfo()
         (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(m)
-        if (mb > (m.totalMem shr 20) * 6 / 10) confirm("$mb MB é muito para este telemóvel. O Android pode fechar o Termux. Continuar?") { launch(v, mb, n, gb, d) }
+        val availableMb = (m.availMem shr 20).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        if (mb.toLong() + 512L > availableMb.toLong())
+            confirm("$mb MB + cerca de 512 MB para o QEMU; só há $availableMb MB disponíveis no Android. Continuar?") { launch(v, mb, n, gb, d) }
         else launch(v, mb, n, gb, d)
+    }
+
+    private fun parseArgs(input: String): List<String> {
+        val result = mutableListOf<String>()
+        val token = StringBuilder()
+        var quote: Char? = null
+        var started = false
+        for (ch in input) {
+            if (quote != null) {
+                if (ch == quote) quote = null else token.append(ch)
+                started = true
+                continue
+            }
+            when {
+                ch == '\'' || ch == '"' -> { quote = ch; started = true }
+                ch.isWhitespace() -> if (started) { result += token.toString(); token.setLength(0); started = false }
+                else -> { token.append(ch); started = true }
+            }
+        }
+        require(quote == null) { "Aspas não fechadas nos argumentos QEMU extra" }
+        if (started) result += token.toString()
+        return result
     }
 
     private fun format(path: String) = if (path.endsWith(".raw") || path.endsWith(".img")) "raw" else "qcow2"
@@ -215,7 +236,9 @@ class MainActivity : Activity() {
         }
         if (v.optBoolean("usb")) for (k in 0..2) add("-chardev", "socket,id=usbr$k,host=127.0.0.1,port=${4540 + id * 4 + k},server=on,wait=off", "-device", "usb-redir,chardev=usbr$k")
         add("-rtc", "base=localtime", "-vnc", "127.0.0.1:$id", "-qmp", "tcp:127.0.0.1:${4440 + id},server=on,wait=off")
-        args.addAll(v.optString("extra").split(" ").filter { it.isNotEmpty() })
+        val extraArgs = try { parseArgs(v.optString("extra")) }
+        catch (e: IllegalArgumentException) { return toast(e.message ?: "Argumentos QEMU inválidos") }
+        args.addAll(extraArgs)
         if (run(prep + "termux-wake-lock && " + args.joinToString(" ") { sh(it) } + "; echo \"QEMU terminou: $?\"; pgrep -f '^qemu-system' >/dev/null || termux-wake-unlock")) {
             v.put("auto", false); save() // só uma vez, para nunca apagar o disco por engano
             launched[id] = SystemClock.elapsedRealtime(); state[id] = "A iniciar"; show()
@@ -273,38 +296,25 @@ class MainActivity : Activity() {
         }
     }
 
-    // assets/autounattend.xml é o predefinido (instalação completa)
+    // assets/autounattend.xml é o predefinido; não depende de scripts externos.
     private fun defaultUnattend(auto: Boolean, key: String): String {
         val full = assets.open("autounattend.xml").bufferedReader().use { it.readText() }
         if (auto) return full.replace("CHAVE", key.filter { it.isLetterOrDigit() || it == '-' })
-        // só a configuração inicial: sem partes que instalam ou apagam o disco
         fun String.without(tag: String) = replace(Regex("<$tag[ >].*?</$tag>", RegexOption.DOT_MATCHES_ALL), "")
         return full.replace(Regex("<settings pass=\"windowsPE\">.*?</settings>", RegexOption.DOT_MATCHES_ALL), "")
             .without("AutoLogon").without("FirstLogonCommands")
             .replace("</OOBE>", "<SkipMachineOOBE>true</SkipMachineOOBE><SkipUserOOBE>true</SkipUserOOBE></OOBE>")
     }
 
-    // junta XML, winvm.cmd, Store e ficheiros extra num ISO; devolve os comandos e o caminho
+    // Cria o ISO de resposta automática apenas com o autounattend.xml.
     private fun setupIso(v: JSONObject, auto: Boolean): Pair<String, String> {
         val home = "/data/data/com.termux/files/home"
         val dir = "$home/setup${v.getInt("id")}"
-        val extras = v.optString("extras")
-        if (extras.endsWith(".iso", true)) return "" to extras // ISO já pronto, usado tal como está
         fun put(name: String, own: String, default: () -> String) =
             if (own.isNotEmpty()) "cp ${sh(own)} $dir/$name || exit 1\n"
             else "cat > $dir/$name <<'FIM'\n" + default().trimEnd() + "\nFIM\n"
         var c = "command -v xorriso >/dev/null || pkg install -y xorriso || exit 1\nrm -rf $dir && mkdir -p $dir\n"
-        // pasta extras/ do repositório no GitHub primeiro (se não existir ou não houver internet, segue sem ela);
-        // os extras do próprio Bernardo vêm a seguir, para poderem substituir ficheiros com o mesmo nome
-        c += "curl -fsL https://github.com/Bernas1078/winvm/archive/refs/heads/main.tar.gz | tar xz -C $dir --strip-components=2 --wildcards '*/extras/*' 2>/dev/null || echo 'Sem extras do GitHub'\n"
-        if (extras.isNotEmpty()) c += "cp -r ${sh(extras)}/. $dir/ || exit 1\n"
         c += put("autounattend.xml", v.optString("xml")) { defaultUnattend(auto, v.optString("key")) }
-        if (auto) {
-            c += put("winvm.cmd", v.optString("cmd")) { assets.open("winvm.cmd").bufferedReader().use { it.readText() } }
-            c += "sed -i 's/\\r*$/\\r/' $dir/winvm.cmd\n" +
-                "[ -f $home/store/Add-Store.cmd ] || { mkdir -p $home/store && curl -fL https://github.com/kkkgo/ltsc-add-microsoftstore/archive/71c27702f55b7d5623b420f04be5b8d8b2617905.tar.gz | tar xz -C $home/store --strip-components=1; } || echo 'Sem Store: falhou a descarga'\n" +
-                "cp -r $home/store $dir/ 2>/dev/null\n"
-        }
         return c + "xorriso -as mkisofs -J -r -V WINVM -o $dir.iso $dir || exit 1\n" to "$dir.iso"
     }
 
